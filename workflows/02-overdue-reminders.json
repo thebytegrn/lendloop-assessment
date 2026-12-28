@@ -1,0 +1,183 @@
+{
+  "name": "LendLoop | Daily overdue reminders",
+  "id": "LendLoopOverdue01",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "ce94d1b5-2f77-5709-b990-bfc777156806",
+      "name": "Daily 09 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_CALLBACK_SECRET;\nif (!secret || secret.length < 32) throw new Error('Callback secret missing');\nfunction signed(event){\n  const body=JSON.stringify(event);\n  const timestamp=String(Date.now());\n  const signature=crypto.createHmac('sha256',secret).update(timestamp+'.'+body).digest('hex');\n  return {json:{body,timestamp,signature}};\n}\nreturn [signed({operation:'overdue'})];"
+      },
+      "id": "c26c9e63-0d80-5b36-807a-329104935051",
+      "name": "Sign daily scan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + '/automation/overdue' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "35930293-9692-5efd-aa77-99c55cf07f2d",
+      "name": "Fetch overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_CALLBACK_SECRET;\nif (!secret || secret.length < 32) throw new Error('Callback secret missing');\nfunction signed(event){\n  const body=JSON.stringify(event);\n  const timestamp=String(Date.now());\n  const signature=crypto.createHmac('sha256',secret).update(timestamp+'.'+body).digest('hex');\n  return {json:{body,timestamp,signature}};\n}\nconst input=$input.first().json;\nif (!Array.isArray(input.events)) throw new Error('Malformed overdue response');\nreturn input.events.map(e=>{\n if (e.kind!=='loan.overdue' || typeof e.loanId!=='string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(e.reminderDay) || e.key!==e.kind+':'+e.loanId+':'+e.reminderDay) throw new Error('Invalid overdue event');\n return signed({key:e.key,loanId:e.loanId,kind:e.kind,reminderDay:e.reminderDay});\n});\n"
+      },
+      "id": "339ec073-0199-5c12-a252-1c09393ba854",
+      "name": "Sign overdue receipts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + '/automation/receipt' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "619993c1-3ebc-51cf-9ab1-2d18d266d042",
+      "name": "Record overdue notifications",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500
+    }
+  ],
+  "connections": {
+    "Daily 09 UTC": {
+      "main": [
+        [
+          {
+            "node": "Sign daily scan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign daily scan": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue loans": {
+      "main": [
+        [
+          {
+            "node": "Sign overdue receipts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign overdue receipts": {
+      "main": [
+        [
+          {
+            "node": "Record overdue notifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "errorWorkflow": "LendLoopErrors01"
+  },
+  "pinData": {},
+  "tags": []
+}

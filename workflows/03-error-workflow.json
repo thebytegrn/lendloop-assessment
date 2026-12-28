@@ -1,0 +1,53 @@
+{
+  "name": "LendLoop | Operational error log",
+  "id": "LendLoopErrors01",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "d142972a-0b1a-55de-98af-289737d6c50c",
+      "name": "Workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const event=$input.first().json;\nconst record={workflow:event.workflow?.name || 'unknown',executionId:event.execution?.id || 'unknown',occurredAt:new Date().toISOString(),category:'automation_failed'};\nconsole.error(JSON.stringify(record));\nreturn [{json:record}];\n"
+      },
+      "id": "f9db52ec-8ebb-5bdd-81ac-df5c4ff4629e",
+      "name": "Record operational error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Workflow error": {
+      "main": [
+        [
+          {
+            "node": "Record operational error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {},
+  "tags": []
+}

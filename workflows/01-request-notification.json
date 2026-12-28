@@ -1,0 +1,108 @@
+{
+  "name": "LendLoop | Request notification",
+  "id": "LendLoopRequest01",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "726d37e3-11bc-5c50-ac8c-2d6b9130cca9",
+      "name": "Request event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "5caa3f30-877d-57e9-87ce-fb4f589b7222"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\nconst callbackSecret = $env.LENDLOOP_CALLBACK_SECRET;\nif (!secret || secret.length < 32 || !callbackSecret || callbackSecret.length < 32) throw new Error('Signing keys not configured');\nconst input=$input.first().json;\nconst headers=input.headers || {};\nconst ts=String(headers['x-lendloop-timestamp'] || '');\nconst digest=String(headers['x-lendloop-signature'] || '');\nconst payload=input.body?.payload;\nif (typeof payload!=='string' || payload.length>2048 || !/^\\d{13}$/.test(ts) || Math.abs(Date.now()-Number(ts))>300000 || !/^[a-f0-9]{64}$/.test(digest)) throw new Error('Invalid signed request');\nconst expected=crypto.createHmac('sha256',secret).update(ts+'.'+payload).digest();\nif (!crypto.timingSafeEqual(expected,Buffer.from(digest,'hex'))) throw new Error('Invalid signature');\nconst event=JSON.parse(payload);\nconst kinds=['request.created','request.approved','request.declined','request.returned','request.cancelled'];\nif (!kinds.includes(event.kind) || typeof event.loanId!=='string' || event.key!==event.kind+':'+event.loanId) throw new Error('Invalid event');\nconst body=JSON.stringify({key:event.key,loanId:event.loanId,kind:event.kind});\nconst timestamp=String(Date.now());\nconst signature=crypto.createHmac('sha256',callbackSecret).update(timestamp+'.'+body).digest('hex');\n// Durable notification is the atomic, user-scoped receipt recorded by Convex.\nreturn [{json:{body,timestamp,signature}}];\n"
+      },
+      "id": "0f7b24bd-337c-5f3a-b588-80093ae83583",
+      "name": "Verify and sign receipt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + '/automation/receipt' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "09d7839e-5a97-5957-bd83-2d1f023c8b18",
+      "name": "Record mock notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500
+    }
+  ],
+  "connections": {
+    "Request event": {
+      "main": [
+        [
+          {
+            "node": "Verify and sign receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify and sign receipt": {
+      "main": [
+        [
+          {
+            "node": "Record mock notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "errorWorkflow": "LendLoopErrors01"
+  },
+  "pinData": {},
+  "tags": []
+}
